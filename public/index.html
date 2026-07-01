@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Etherpad</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'Helvetica Neue', Arial, sans-serif;
+      background: #f0f0f0;
+      color: #333;
+    }
+    .header {
+      background: #44b492;
+      color: white;
+      padding: 20px 40px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .header h1 { font-size: 28px; font-weight: 300; }
+    .header h1 span { font-weight: 700; }
+    .container {
+      max-width: 800px;
+      margin: 60px auto;
+      padding: 0 20px;
+    }
+    .hero {
+      text-align: center;
+      margin-bottom: 50px;
+    }
+    .hero h2 {
+      font-size: 32px;
+      font-weight: 300;
+      margin-bottom: 10px;
+      color: #555;
+    }
+    .hero p {
+      font-size: 16px;
+      color: #888;
+    }
+    .new-pad-section {
+      background: white;
+      border-radius: 8px;
+      padding: 40px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+      text-align: center;
+      margin-bottom: 30px;
+    }
+    .new-pad-section h3 {
+      font-size: 20px;
+      margin-bottom: 20px;
+      color: #555;
+    }
+    .input-row {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      margin-bottom: 15px;
+    }
+    input[type="text"] {
+      padding: 12px 16px;
+      border: 2px solid #ddd;
+      border-radius: 6px;
+      font-size: 16px;
+      width: 300px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    input[type="text"]:focus {
+      border-color: #44b492;
+    }
+    .btn {
+      padding: 12px 24px;
+      border: none;
+      border-radius: 6px;
+      font-size: 16px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .btn-primary {
+      background: #44b492;
+      color: white;
+    }
+    .btn-primary:hover { background: #3a9e80; }
+    .btn-secondary {
+      background: #666;
+      color: white;
+    }
+    .btn-secondary:hover { background: #555; }
+    .or-divider {
+      color: #999;
+      margin: 15px 0;
+      font-size: 14px;
+    }
+    .existing-pads {
+      background: white;
+      border-radius: 8px;
+      padding: 30px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    .existing-pads h3 {
+      font-size: 18px;
+      margin-bottom: 15px;
+      color: #555;
+    }
+    .pad-list {
+      list-style: none;
+    }
+    .pad-list li {
+      padding: 12px 16px;
+      border-bottom: 1px solid #eee;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .pad-list li:last-child { border-bottom: none; }
+    .pad-list a {
+      color: #44b492;
+      text-decoration: none;
+      font-weight: 500;
+      font-size: 16px;
+    }
+    .pad-list a:hover { text-decoration: underline; }
+    .pad-list .pad-date {
+      color: #999;
+      font-size: 13px;
+    }
+    .pad-list .pad-delete {
+      color: #e74c3c;
+      cursor: pointer;
+      font-size: 13px;
+      border: none;
+      background: none;
+    }
+    .pad-list .pad-delete:hover { text-decoration: underline; }
+    .empty-msg {
+      color: #999;
+      font-style: italic;
+      text-align: center;
+      padding: 20px;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1><span>Ether</span>pad</h1>
+  </div>
+  <div class="container">
+    <div class="hero">
+      <h2>Collaborate in real-time</h2>
+      <p>Create a pad and start writing together — no signup required.</p>
+    </div>
+    <div class="new-pad-section">
+      <h3>Create a New Pad</h3>
+      <div class="input-row">
+        <input type="text" id="padNameInput" placeholder="Enter a pad name (optional)">
+        <button class="btn btn-primary" id="createBtn">New Pad</button>
+      </div>
+      <div class="or-divider">— or just click "New Pad" for a random name —</div>
+    </div>
+    <div class="existing-pads">
+      <h3>Existing Pads</h3>
+      <ul class="pad-list" id="padList">
+        <li class="empty-msg">Loading...</li>
+      </ul>
+    </div>
+  </div>
+  <script>
+    async function loadPads() {
+      const res = await fetch('/api/pads');
+      const pads = await res.json();
+      const list = document.getElementById('padList');
+      if (pads.length === 0) {
+        list.innerHTML = '<li class="empty-msg">No pads yet. Create one above!</li>';
+        return;
+      }
+      list.innerHTML = pads.map(p => `
+        <li>
+          <div>
+            <a href="/p/${p.id}">${p.id}</a>
+            <span class="pad-date">${new Date(p.updatedAt).toLocaleString()}</span>
+          </div>
+          <button class="pad-delete" onclick="deletePad('${p.id}')">Delete</button>
+        </li>
+      `).join('');
+    }
+
+    async function deletePad(id) {
+      if (!confirm('Delete pad "' + id + '"?')) return;
+      await fetch('/api/pads/' + id, { method: 'DELETE' });
+      loadPads();
+    }
+
+    document.getElementById('createBtn').addEventListener('click', async () => {
+      const name = document.getElementById('padNameInput').value.trim();
+      const res = await fetch('/api/pads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ padId: name || undefined })
+      });
+      const data = await res.json();
+      window.location.href = '/p/' + data.padId;
+    });
+
+    document.getElementById('padNameInput').addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') document.getElementById('createBtn').click();
+    });
+
+    loadPads();
+  </script>
+</body>
+</html>

@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Etherpad</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'Helvetica Neue', Arial, sans-serif;
+      background: #f5f5f5;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* ---- Top Toolbar ---- */
+    .toolbar {
+      background: #525252;
+      color: white;
+      display: flex;
+      align-items: center;
+      padding: 4px 10px;
+      gap: 6px;
+      min-height: 40px;
+      flex-shrink: 0;
+    }
+    .toolbar .brand {
+      font-size: 16px;
+      font-weight: 700;
+      margin-right: 10px;
+      color: #7bcea8;
+      text-decoration: none;
+    }
+    .toolbar .separator {
+      width: 1px;
+      height: 24px;
+      background: #777;
+      margin: 0 6px;
+    }
+    .toolbar button {
+      background: #666;
+      border: 1px solid #555;
+      color: white;
+      padding: 4px 10px;
+      border-radius: 3px;
+      cursor: pointer;
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .toolbar button:hover { background: #777; }
+    .toolbar button.active { background: #44b492; border-color: #3a9e80; }
+    .toolbar .pad-name {
+      font-size: 14px;
+      color: #ccc;
+      margin-left: auto;
+    }
+    .toolbar .user-count {
+      background: #44b492;
+      padding: 3px 10px;
+      border-radius: 12px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    /* ---- Formatting Toolbar ---- */
+    .format-bar {
+      background: #e8e8e8;
+      border-bottom: 1px solid #ccc;
+      padding: 4px 10px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .format-bar button {
+      background: white;
+      border: 1px solid #bbb;
+      padding: 4px 8px;
+      border-radius: 3px;
+      cursor: pointer;
+      font-size: 13px;
+      min-width: 28px;
+      text-align: center;
+    }
+    .format-bar button:hover { background: #ddd; }
+    .format-bar button.active { background: #44b492; color: white; border-color: #3a9e80; }
+    .format-bar .sep {
+      width: 1px;
+      height: 22px;
+      background: #ccc;
+      margin: 0 4px;
+    }
+    .format-bar select {
+      padding: 4px 6px;
+      border: 1px solid #bbb;
+      border-radius: 3px;
+      font-size: 13px;
+    }
+
+    /* ---- Main Area ---- */
+    .main-area {
+      flex: 1;
+      display: flex;
+      overflow: hidden;
+    }
+
+    /* ---- Editor ---- */
+    .editor-container {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    #editor {
+      flex: 1;
+      padding: 20px 30px;
+      font-family: 'Monaco', 'Menlo', 'Courier New', monospace;
+      font-size: 14px;
+      line-height: 1.6;
+      border: none;
+      outline: none;
+      resize: none;
+      overflow-y: auto;
+      background: white;
+      color: #333;
+    }
+    #editor:focus { outline: none; }
+
+    /* ---- Right Sidebar (Users) ---- */
+    .sidebar {
+      width: 220px;
+      background: #fafafa;
+      border-left: 1px solid #ddd;
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      transition: width 0.2s;
+    }
+    .sidebar.collapsed { width: 0; overflow: hidden; border: none; }
+    .sidebar-header {
+      padding: 12px;
+      font-weight: 600;
+      font-size: 13px;
+      background: #f0f0f0;
+      border-bottom: 1px solid #ddd;
+      color: #555;
+    }
+    .user-list {
+      list-style: none;
+      padding: 8px;
+      overflow-y: auto;
+      flex: 1;
+    }
+    .user-list li {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 4px;
+      font-size: 13px;
+      color: #555;
+    }
+    .user-list li:hover { background: #eee; }
+    .user-color-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      border: 1px solid rgba(0,0,0,0.15);
+    }
+    .user-settings {
+      padding: 10px;
+      border-top: 1px solid #ddd;
+      background: #f0f0f0;
+    }
+    .user-settings label {
+      font-size: 12px;
+      color: #777;
+      display: block;
+      margin-bottom: 4px;
+    }
+    .user-settings input[type="text"] {
+      width: 100%;
+      padding: 6px 8px;
+      border: 1px solid #ccc;
+      border-radius: 3px;
+      font-size: 13px;
+      margin-bottom: 6px;
+    }
+    .color-picker {
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    .color-swatch {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      cursor: pointer;
+      border: 2px solid transparent;
+    }
+    .color-swatch:hover, .color-swatch.active { border-color: #333; }
+
+    /* ---- Chat Panel ---- */
+    .chat-panel {
+      position: fixed;
+      bottom: 0;
+      right: 230px;
+      width: 320px;
+      height: 400px;
+      background: white;
+      border: 1px solid #ccc;
+      border-bottom: none;
+      border-radius: 8px 8px 0 0;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 -2px 10px rgba(0,0,0,0.1);
+      z-index: 100;
+      transition: transform 0.3s;
+    }
+    .chat-panel.hidden { transform: translateY(100%); }
+    .chat-header {
+      padding: 10px 14px;
+      background: #44b492;
+      color: white;
+      font-weight: 600;
+      font-size: 14px;
+      border-radius: 8px 8px 0 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+    }
+    .chat-header .close-chat {
+      background: none;
+      border: none;
+      color: white;
+      font-size: 18px;
+      cursor: pointer;
+    }
+    .chat-messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+    }
+    .chat-msg {
+      margin-bottom: 10px;
+    }
+    .chat-msg .chat-author {
+      font-weight: 600;
+      font-size: 12px;
+      color: #44b492;
+    }
+    .chat-msg .chat-time {
+      font-size: 11px;
+      color: #999;
+      margin-left: 6px;
+    }
+    .chat-msg .chat-text {
+      font-size: 13px;
+      color: #333;
+      margin-top: 2px;
+    }
+    .chat-input-area {
+      display: flex;
+      border-top: 1px solid #ddd;
+    }
+    .chat-input-area input {
+      flex: 1;
+      border: none;
+      padding: 10px 12px;
+      font-size: 13px;
+      outline: none;
+    }
+    .chat-input-area button {
+      background: #44b492;
+      color: white;
+      border: none;
+      padding: 10px 16px;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    .chat-input-area button:hover { background: #3a9e80; }
+
+    /* ---- Chat Toggle Button ---- */
+    .chat-toggle {
+      position: fixed;
+      bottom: 10px;
+      right: 240px;
+      background: #44b492;
+      color: white;
+      border: none;
+      padding: 8px 16px;
+      border-radius: 20px;
+      cursor: pointer;
+      font-size: 13px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+      z-index: 99;
+    }
+    .chat-toggle:hover { background: #3a9e80; }
+    .chat-toggle .badge {
+      background: #e74c3c;
+      color: white;
+      border-radius: 50%;
+      padding: 1px 6px;
+      font-size: 11px;
+      margin-left: 6px;
+      display: none;
+    }
+
+    /* ---- Revision Slider ---- */
+    .revision-panel {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 220px;
+      background: #333;
+      color: white;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      z-index: 50;
+      transition: transform 0.3s;
+    }
+    .revision-panel.hidden { transform: translateY(100%); }
+    .revision-panel label {
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    .revision-panel input[type="range"] {
+      flex: 1;
+    }
+    .revision-panel .rev-info {
+      font-size: 12px;
+      color: #aaa;
+      min-width: 200px;
+    }
+    .revision-panel .close-revisions {
+      background: none;
+      border: 1px solid #888;
+      color: white;
+      padding: 4px 10px;
+      border-radius: 3px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+
+    /* ---- Status Bar ---- */
+    .status-bar {
+      background: #e8e8e8;
+      border-top: 1px solid #ccc;
+      padding: 4px 14px;
+      font-size: 12px;
+      color: #777;
+      display: flex;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+
+    /* ---- Import/Export Modal ---- */
+    .modal-overlay {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0,0,0,0.5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 200;
+    }
+    .modal-overlay.hidden { display: none; }
+    .modal {
+      background: white;
+      border-radius: 8px;
+      padding: 30px;
+      min-width: 400px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+    }
+    .modal h3 {
+      margin-bottom: 15px;
+      color: #333;
+    }
+    .modal .modal-actions {
+      display: flex;
+      gap: 10px;
+      margin-top: 15px;
+    }
+    .modal .btn-close {
+      background: #999;
+      color: white;
+      border: none;
+      padding: 8px 16px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Toolbar -->
+  <div class="toolbar">
+    <a href="/" class="brand">Etherpad</a>
+    <div class="separator"></div>
+
+    <button id="btnImportExport" title="Import/Export">📄 Import/Export</button>
+    <button id="btnTimeslider" title="Time Slider">⏱ Time Slider</button>
+
+    <div class="separator"></div>
+
+    <button id="btnStar" title="Star this pad">⭐ Star</button>
+
+    <span class="pad-name" id="padNameDisplay"></span>
+
+    <button class="user-count" id="btnUsers" title="Show/hide users">
+      👥 <span id="userCountText">1</span>
+    </button>
+  </div>
+
+  <!-- Formatting Toolbar -->
+  <div class="format-bar">
+    <button data-cmd="bold" title="Bold"><b>B</b></button>
+    <button data-cmd="italic" title="Italic"><i>I</i></button>
+    <button data-cmd="underline" title="Underline"><u>U</u></button>
+    <button data-cmd="strikethrough" title="Strikethrough"><s>S</s></button>
+    <div class="sep"></div>
+    <button data-cmd="insertOrderedList" title="Ordered List">1.</button>
+    <button data-cmd="insertUnorderedList" title="Unordered List">•</button>
+    <div class="sep"></div>
+    <button data-cmd="indent" title="Indent">→</button>
+    <button data-cmd="outdent" title="Outdent">←</button>
+    <div class="sep"></div>
+    <button data-cmd="undo" title="Undo">↩</button>
+    <button data-cmd="redo" title="Redo">↪</button>
+    <div class="sep"></div>
+    <button id="btnClearFormat" title="Clear Formatting">✕</button>
+  </div>
+
+  <!-- Main Content Area -->
+  <div class="main-area">
+    <div class="editor-container">
+      <div id="editor" contenteditable="true" spellcheck="true"></div>
+    </div>
+
+    <!-- Right Sidebar -->
+    <div class="sidebar" id="sidebar">
+      <div class="sidebar-header">Connected Users</div>
+      <ul class="user-list" id="userList"></ul>
+      <div class="user-settings">
+        <label>Your Name</label>
+        <input type="text" id="nameInput" placeholder="Anonymous">
+        <label>Your Color</label>
+        <div class="color-picker" id="colorPicker"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Status Bar -->
+  <div class="status-bar">
+    <span id="statusLeft">Connected</span>
+    <span id="statusRight"></span>
+  </div>
+
+  <!-- Chat Toggle -->
+  <button class="chat-toggle" id="chatToggle">💬 Chat <span class="badge" id="chatBadge">0</span></button>
+
+  <!-- Chat Panel -->
+  <div class="chat-panel hidden" id="chatPanel">
+    <div class="chat-header" onclick="toggleChat()">
+      <span>💬 Chat</span>
+      <button class="close-chat" onclick="toggleChat()">✕</button>
+    </div>
+    <div class="chat-messages" id="chatMessages"></div>
+    <div class="chat-input-area">
+      <input type="text" id="chatInput" placeholder="Type a message...">
+      <button id="chatSendBtn">Send</button>
+    </div>
+  </div>
+
+  <!-- Revision Slider -->
+  <div class="revision-panel hidden" id="revisionPanel">
+    <label>Revision:</label>
+    <input type="range" id="revSlider" min="0" max="0" value="0">
+    <span class="rev-info" id="revInfo">Rev 0</span>
+    <button class="close-revisions" id="closeRevisions">✕ Close</button>
+  </div>
+
+  <!-- Import/Export Modal -->
+  <div class="modal-overlay hidden" id="importExportModal">
+    <div class="modal">
+      <h3>Import / Export</h3>
+      <p style="margin-bottom: 10px; color: #666; font-size: 14px;">Export the current pad content or import from a file.</p>
+      <div class="modal-actions">
+        <button class="btn btn-primary" id="exportTxtBtn" style="background:#44b492;color:white;border:none;padding:8px 16px;border-radius:4px;cursor:pointer;">Export as .txt</button>
+        <label style="background:#2980b9;color:white;padding:8px 16px;border-radius:4px;cursor:pointer;font-size:14px;">
+          Import .txt
+          <input type="file" id="importFileInput" accept=".txt" style="display:none">
+        </label>
+        <button class="btn-close" onclick="document.getElementById('importExportModal').classList.add('hidden')">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ---- Config ----
+    const padId = window.location.pathname.split('/p/')[1];
+    const COLORS = [
+      '#ffc7c7', '#fff1c7', '#c7ffd5', '#c7e3ff', '#e8c7ff',
+      '#ffc7f1', '#c7fffa', '#ffe0c7', '#c7c7ff', '#d4ffc7'
+    ];
+    let myName = localStorage.getItem('ep_name') || '';
+    let myColor = localStorage.getItem('ep_color') || COLORS[Math.floor(Math.random() * COLORS.length)];
+    let revisions = [];
+    let isViewingRevision = false;
+    let suppressEmit = false;
+    let unreadChat = 0;
+
+    document.getElementById('padNameDisplay').textContent = padId;
+    document.title = `${padId} — Etherpad`;
+
+    // ---- Socket Connection ----
+    const socket = io();
+
+    socket.emit('joinPad', { padId, name: myName || 'Anonymous' });
+
+    socket.on('padData', (data) => {
+      suppressEmit = true;
+      document.getElementById('editor').innerText = data.text;
+      suppressEmit = false;
+      revisions = data.revisions || [];
+      updateRevisionSlider();
+      updateUserList(data.users);
+
+      // Load chat history
+      (data.chatMessages || []).forEach(msg => appendChatMessage(msg));
+    });
+
+    socket.on('textUpdate', (data) => {
+      if (isViewingRevision) return;
+      suppressEmit = true;
+      const editor = document.getElementById('editor');
+      // Save cursor position
+      const sel = window.getSelection();
+      let cursorPos = 0;
+      if (sel.rangeCount > 0) {
+        const range = sel.getRangeAt(0);
+        const preRange = range.cloneRange();
+        preRange.selectNodeContents(editor);
+        preRange.setEnd(range.startContainer, range.startOffset);
+        cursorPos = preRange.toString().length;
+      }
+
+      editor.innerText = data.text;
+
+      // Restore cursor
+      try {
+        restoreCursor(editor, cursorPos);
+      } catch(e) {}
+
+      suppressEmit = false;
+    });
+
+    socket.on('userJoined', (data) => updateUserList(data.users));
+    socket.on('userLeft', (data) => updateUserList(data.users));
+    socket.on('userUpdated', (data) => updateUserList(data.users));
+
+    socket.on('chatMessage', (msg) => {
+      appendChatMessage(msg);
+      const chatPanel = document.getElementById('chatPanel');
+      if (chatPanel.classList.contains('hidden')) {
+        unreadChat++;
+        const badge = document.getElementById('chatBadge');
+        badge.textContent = unreadChat;
+        badge.style.display = 'inline';
+      }
+    });
+
+    socket.on('disconnect', () => {
+      document.getElementById('statusLeft').textContent = '⚠ Disconnected';
+      document.getElementById('statusLeft').style.color = '#e74c3c';
+    });
+
+    socket.on('connect', () => {
+      document.getElementById('statusLeft').textContent = '● Connected';
+      document.getElementById('statusLeft').style.color = '#44b492';
+      if (padId) {
+        socket.emit('joinPad', { padId, name: myName || 'Anonymous' });
+      }
+    });
+
+    // ---- Editor Events ----
+    const editor = document.getElementById('editor');
+    let changeTimeout = null;
+
+    editor.addEventListener('input', () => {
+      if (suppressEmit || isViewingRevision) return;
+      clearTimeout(changeTimeout);
+      changeTimeout = setTimeout(() => {
+        const text = editor.innerText;
+        socket.emit('textChange', { text, changeset: null });
+        document.getElementById('statusRight').textContent = 'Saved';
+        setTimeout(() => {
+          document.getElementById('statusRight').textContent = '';
+        }, 2000);
+      }, 300);
+    });
+
+    editor.addEventListener('keyup', () => {
+      const sel = window.getSelection();
+      if (sel.rangeCount > 0) {
+        const range = sel.getRangeAt(0);
+        const preRange = range.cloneRange();
+        preRange.selectNodeContents(editor);
+        preRange.setEnd(range.startContainer, range.startOffset);
+        const pos = preRange.toString().length;
+        socket.emit('cursorMove', { position: pos });
+      }
+    });
+
+    // ---- Formatting ----
+    document.querySelectorAll('.format-bar button[data-cmd]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.execCommand(btn.dataset.cmd, false, null);
+        editor.focus();
+      });
+    });
+
+    document.getElementById('btnClearFormat').addEventListener('click', () => {
+      document.execCommand('removeFormat', false, null);
+      editor.focus();
+    });
+
+    // ---- User List ----
+    function updateUserList(users) {
+      const list = document.getElementById('userList');
+      list.innerHTML = users.map(u => `
+        <li>
+          <span class="user-color-dot" style="background:${u.color}"></span>
+          <span>${escapeHtml(u.name)}${u.id === socket.id ? ' (you)' : ''}</span>
+        </li>
+      `).join('');
+      document.getElementById('userCountText').textContent = users.length;
+    }
+
+    // ---- Name/Color Settings ----
+    const nameInput = document.getElementById('nameInput');
+    nameInput.value = myName;
+    nameInput.addEventListener('change', () => {
+      myName = nameInput.value.trim() || 'Anonymous';
+      localStorage.setItem('ep_name', myName);
+      socket.emit('changeName', { name: myName });
+    });
+
+    const colorPicker = document.getElementById('colorPicker');
+    COLORS.forEach(c => {
+      const swatch = document.createElement('div');
+      swatch.className = 'color-swatch' + (c === myColor ? ' active' : '');
+      swatch.style.background = c;
+      swatch.addEventListener('click', () => {
+        myColor = c;
+        localStorage.setItem('ep_color', myColor);
+        socket.emit('changeColor', { color: myColor });
+        document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active'));
+        swatch.classList.add('active');
+      });
+      colorPicker.appendChild(swatch);
+    });
+
+    // ---- Sidebar Toggle ----
+    document.getElementById('btnUsers').addEventListener('click', () => {
+      document.getElementById('sidebar').classList.toggle('collapsed');
+    });
+
+    // ---- Chat ----
+    function toggleChat() {
+      const panel = document.getElementById('chatPanel');
+      panel.classList.toggle('hidden');
+      if (!panel.classList.contains('hidden')) {
+        unreadChat = 0;
+        document.getElementById('chatBadge').style.display = 'none';
+        document.getElementById('chatInput').focus();
+        const msgs = document.getElementById('chatMessages');
+        msgs.scrollTop = msgs.scrollHeight;
+      }
+    }
+
+    document.getElementById('chatToggle').addEventListener('click', toggleChat);
+
+    document.getElementById('chatSendBtn').addEventListener('click', sendChat);
+    document.getElementById('chatInput').addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') sendChat();
+    });
+
+    function sendChat() {
+      const input = document.getElementById('chatInput');
+      const text = input.value.trim();
+      if (!text) return;
+      socket.emit('chatMessage', { text });
+      input.value = '';
+    }
+
+    function appendChatMessage(msg) {
+      const container = document.getElementById('chatMessages');
+      const div = document.createElement('div');
+      div.className = 'chat-msg';
+      const time = new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      div.innerHTML = `
+        <span class="chat-author">${escapeHtml(msg.author)}</span>
+        <span class="chat-time">${time}</span>
+        <div class="chat-text">${escapeHtml(msg.text)}</div>
+      `;
+      container.appendChild(div);
+      container.scrollTop = container.scrollHeight;
+    }
+
+    // ---- Time Slider / Revisions ----
+    document.getElementById('btnTimeslider').addEventListener('click', () => {
+      const panel = document.getElementById('revisionPanel');
+      if (panel.classList.contains('hidden')) {
+        panel.classList.remove('hidden');
+        isViewingRevision = true;
+        updateRevisionSlider();
+      } else {
+        closeRevisions();
+      }
+    });
+
+    document.getElementById('closeRevisions').addEventListener('click', closeRevisions);
+
+    function closeRevisions() {
+      document.getElementById('revisionPanel').classList.add('hidden');
+      isViewingRevision = false;
+      // Restore current text
+      socket.emit('joinPad', { padId, name: myName || 'Anonymous' });
+    }
+
+    function updateRevisionSlider() {
+      const slider = document.getElementById('revSlider');
+      slider.max = Math.max(0, revisions.length - 1);
+      slider.value = revisions.length - 1;
+      updateRevInfo();
+    }
+
+    document.getElementById('revSlider').addEventListener('input', (e) => {
+      const idx = parseInt(e.target.value);
+      if (revisions[idx]) {
+        suppressEmit = true;
+        editor.innerText = revisions[idx].text || '';
+        suppressEmit = false;
+      }
+      updateRevInfo();
+    });
+
+    function updateRevInfo() {
+      const idx = parseInt(document.getElementById('revSlider').value);
+      const rev = revisions[idx];
+      if (rev) {
+        const time = new Date(rev.timestamp).toLocaleString();
+        document.getElementById('revInfo').textContent = `Rev ${idx} by ${rev.author} — ${time}`;
+      } else {
+        document.getElementById('revInfo').textContent = `No revisions yet`;
+      }
+    }
+
+    // ---- Import/Export ----
+    document.getElementById('btnImportExport').addEventListener('click', () => {
+      document.getElementById('importExportModal').classList.remove('hidden');
+    });
+
+    document.getElementById('exportTxtBtn').addEventListener('click', () => {
+      const text = editor.innerText;
+      const blob = new Blob([text], { type: 'text/plain' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = padId + '.txt';
+      a.click();
+    });
+
+    document.getElementById('importFileInput').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const text = ev.target.result;
+        suppressEmit = true;
+        editor.innerText = text;
+        suppressEmit = false;
+        socket.emit('textChange', { text, changeset: null });
+        document.getElementById('importExportModal').classList.add('hidden');
+      };
+      reader.readAsText(file);
+    });
+
+    // ---- Star ----
+    const btnStar = document.getElementById('btnStar');
+    let starred = JSON.parse(localStorage.getItem('ep_stars') || '[]').includes(padId);
+    updateStarBtn();
+
+    btnStar.addEventListener('click', () => {
+      starred = !starred;
+      let stars = JSON.parse(localStorage.getItem('ep_stars') || '[]');
+      if (starred) {
+        if (!stars.includes(padId)) stars.push(padId);
+      } else {
+        stars = stars.filter(s => s !== padId);
+      }
+      localStorage.setItem('ep_stars', JSON.stringify(stars));
+      updateStarBtn();
+    });
+
+    function updateStarBtn() {
+      btnStar.innerHTML = starred ? '⭐ Starred' : '☆ Star';
+      btnStar.classList.toggle('active', starred);
+    }
+
+    // ---- Utility ----
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    function restoreCursor(element, position) {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, null, false);
+      let charCount = 0;
+      let node;
+      while (node = walker.nextNode()) {
+        const nextCount = charCount + node.length;
+        if (nextCount >= position) {
+          const range = document.createRange();
+          range.setStart(node, position - charCount);
+          range.collapse(true);
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+          return;
+        }
+        charCount = nextCount;
+      }
+    }
+  </script>
+</body>
+</html>
